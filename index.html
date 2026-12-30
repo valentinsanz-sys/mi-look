@@ -58,7 +58,7 @@ const ctxOf=c=>c.getContext('2d',{willReadFrequently:true});
 const toBlob=(c,q)=>new Promise((r,j)=>c.toBlob(b=>b?r(b):j(new Error('no se pudo crear el JPG')),'image/jpeg',q));
 async function load(f){const u=URL.createObjectURL(f);try{const i=new Image();i.src=u;await i.decode();return i}finally{setTimeout(()=>URL.revokeObjectURL(u),60000)}}
 async function save(files){
-  if(navigator.canShare&&navigator.canShare({files})){
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files})){
     try{await navigator.share({files});return true}catch(e){if(e.name==='AbortError')return false;throw e}
   }
   for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
