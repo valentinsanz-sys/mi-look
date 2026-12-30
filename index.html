@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi look</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mi look">
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--fg:#1b1c1e;--mut:#62656b;--acc:#1f5f8b;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#141517;--card:#1f2124;--fg:#f0f0ee;--mut:#a2a6ad;--acc:#8cc4ea;--on:#10202c}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.45 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:24px 16px 48px}
+h1{font-size:28px;margin:0 0 16px}h2{font-size:19px;margin:0 0 8px}
+section{background:var(--card);border-radius:14px;padding:16px;margin-bottom:16px}
+p,ol{margin:0 0 12px;color:var(--mut)}ol{padding-left:22px}
+button,label.b{display:block;width:100%;padding:14px;margin-top:10px;border:0;border-radius:11px;background:var(--acc);color:var(--on);font:600 17px system-ui,sans-serif;text-align:center;cursor:pointer}
+.alt{background:transparent!important;color:var(--acc)!important;box-shadow:inset 0 0 0 1.5px var(--acc)}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input:focus-visible+span,button:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+#prev{width:100%;border-radius:10px;margin-top:12px;display:block}
+#msg{color:var(--fg);margin:12px 0 0;white-space:pre-line}
+</style>
+</head>
+<body><main>
+<h1>Mi look</h1>
+<section id="use" hidden>
+<h2>Editar fotos</h2>
+<label class="b"><input type="file" id="photos" accept="image/*" multiple><span>Elegir fotos</span></label>
+<p id="msg" role="status"></p>
+<img id="prev" alt="Vista previa de la primera foto editada" hidden>
+<div id="saves"></div>
+</section>
+<section id="setup">
+<h2>Cargar tu preset</h2>
+<ol><li>Guardá la carta de colores en Fotos.</li><li>Abrila en Lightroom, aplicale tu preset sin recortarla y guardala en el dispositivo.</li><li>Volvé acá y cargá la carta editada.</li></ol>
+<button id="chart">Guardar carta de colores</button>
+<label class="b alt"><input type="file" id="edited" accept="image/*"><span>Cargar carta editada</span></label>
+<p id="smsg" role="status" style="margin-top:12px"></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), N=17, G=71, P=24, S=G*P, KEY='look-v1';
+// Mezcla fija: reparte los colores para que los ajustes locales de Lightroom vean un promedio parejo.
+const order=(()=>{const a=[...Array(G*G).keys()];let s=12345;for(let i=a.length-1;i>0;i--){s=(s*1103515245+12345)%2147483648;const j=Math.floor(s/2147483648*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a})();
+// Look incluido en la página (17x17x17 RGB en base64). Uno cargado a mano tiene prioridad.
+const INCLUIDO='';
+let lut=null;
+try{const t=localStorage.getItem(KEY)||INCLUIDO;if(t)lut=Uint8Array.from(atob(t),c=>c.charCodeAt(0))}catch(e){}
+function ui(){$('use').hidden=!lut;$('setup').querySelector('h2').textContent=lut?'Cambiar de preset':'Cargar tu preset'}
+ui();
+function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+const ctxOf=c=>c.getContext('2d',{willReadFrequently:true});
+const toBlob=(c,q)=>new Promise((r,j)=>c.toBlob(b=>b?r(b):j(new Error('no se pudo crear el JPG')),'image/jpeg',q));
+async function load(f){const u=URL.createObjectURL(f);try{const i=new Image();i.src=u;await i.decode();return i}finally{setTimeout(()=>URL.revokeObjectURL(u),60000)}}
+async function save(files){
+  if(navigator.canShare&&navigator.canShare({files})){
+    try{await navigator.share({files});return true}catch(e){if(e.name==='AbortError')return false;throw e}
+  }
+  for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+  return true;
+}
+function makeChart(){
+  const c=canvas(S,S),x=ctxOf(c);
+  order.forEach((pos,k)=>{let r=128,g=128,b=128;if(k<N**3){r=k%N*255/(N-1);g=Math.floor(k/N)%N*255/(N-1);b=Math.floor(k/N/N)*255/(N-1)}
+    x.fillStyle=`rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;x.fillRect(pos%G*P,Math.floor(pos/G)*P,P,P)});
+  return c;
+}
+let chartFile;toBlob(makeChart(),1).then(b=>chartFile=new File([b],'carta-de-colores.jpg',{type:'image/jpeg'}));
+$('chart').onclick=async()=>{try{if(chartFile)await save([chartFile])}catch(e){$('smsg').textContent='No se pudo guardar: '+e.message}};
+function readChart(img){
+  if(Math.abs(img.naturalWidth/img.naturalHeight-1)>.005)throw new Error('La imagen no es la carta completa. Exportala sin recortar.');
+  const c=canvas(S,S),x=ctxOf(c);x.drawImage(img,0,0,S,S);
+  const d=x.getImageData(0,0,S,S).data,out=new Uint8Array(N**3*3),grey=[];
+  order.forEach((pos,k)=>{const X=pos%G*P,Y=Math.floor(pos/G)*P,t=[0,0,0];let n=0;
+    for(let y=Y+7;y<Y+P-7;y++)for(let q=X+7;q<X+P-7;q++){const i=(y*S+q)*4;t[0]+=d[i];t[1]+=d[i+1];t[2]+=d[i+2];n++}
+    const v=t.map(a=>a/n);if(k<N**3)out.set(v.map(Math.round),k*3);else grey.push(v)});
+  for(let ch=0;ch<3;ch++){const v=grey.map(g=>g[ch]),m=v.reduce((a,b)=>a+b)/v.length,sd=Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/v.length);
+    if(sd>14)throw new Error('No reconozco la carta. Revisá que sea la editada y que tu preset no tenga viñeta ni recorte.')}
+  return out;
+}
+$('edited').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{lut=readChart(await load(f));let kept=true;try{localStorage.setItem(KEY,btoa(String.fromCharCode(...lut)))}catch(_){kept=false}
+    ui();$('smsg').textContent=kept?'Listo, tu look quedó cargado.':'Look cargado, pero este navegador no lo va a recordar.'}
+  catch(err){$('smsg').textContent=err.message}};
+function apply(d){ // interpolación trilineal
+  const L=lut,m=N-1,I=new Uint8Array(256),F=new Float32Array(256),A=3,B=3*N,C=3*N*N;
+  for(let v=0;v<256;v++){const t=v/255*m;I[v]=Math.min(m-1,Math.floor(t));F[v]=t-I[v]}
+  for(let i=0;i<d.length;i+=4){const r=d[i],g=d[i+1],b=d[i+2],p=I[r]*A+I[g]*B+I[b]*C,x=F[r],y=F[g],z=F[b];
+    for(let c=0;c<3;c++){const o=p+c;
+      const a=(L[o]*(1-x)+L[o+A]*x)*(1-y)+(L[o+B]*(1-x)+L[o+A+B]*x)*y;
+      const e=(L[o+C]*(1-x)+L[o+A+C]*x)*(1-y)+(L[o+B+C]*(1-x)+L[o+A+B+C]*x)*y;
+      d[i+c]=a*(1-z)+e*z}}
+}
+// Copia el EXIF del original (fecha, cámara, lente) y pone la orientación en normal.
+function exifOf(buf){
+  const v=new DataView(buf);if(v.byteLength<4||v.getUint16(0)!==0xFFD8)return null;
+  let p=2;while(p+4<v.byteLength){const m=v.getUint16(p);if((m>>8)!==0xFF||m===0xFFDA)return null;const n=v.getUint16(p+2);
+    if(m===0xFFE1&&v.getUint32(p+4)===0x45786966){const s=new Uint8Array(buf.slice(p,p+2+n)),w=new DataView(s.buffer);
+      try{const T=10,le=w.getUint16(T)===0x4949,o=T+w.getUint32(T+4,le),c=w.getUint16(o,le);
+        for(let i=0;i<c;i++){const q=o+2+i*12;if(w.getUint16(q,le)===0x0112)w.setUint16(q+8,1,le)}}catch(e){return null}
+      return s}
+    p+=2+n}
+  return null;
+}
+async function edit(f){
+  const img=await load(f),W=img.naturalWidth,H=img.naturalHeight;let small=false;
+  for(const max of [Infinity,16700000]){
+    const k=Math.min(1,Math.sqrt(max/(W*H))),w=Math.floor(W*k),h=Math.floor(H*k),c=canvas(w,h);
+    try{const x=ctxOf(c);x.fillStyle='#fff';x.fillRect(0,0,w,h);
+      if(x.getImageData(w-1,h-1,1,1).data[3]!==255)throw new Error('limite');
+      x.drawImage(img,0,0,w,h);
+      for(let y=0;y<h;y+=256){const t=x.getImageData(0,y,w,Math.min(256,h-y));apply(t.data);x.putImageData(t,0,y)}
+      const b=await toBlob(c,.95),ex=exifOf(await f.arrayBuffer());
+      const parts=ex?[b.slice(0,2),ex,b.slice(2)]:[b];
+      small=k<1;return{small,file:new File(parts,f.name.replace(/\.[^.]*$/,'')+'-look.jpg',{type:'image/jpeg'})};
+    }catch(e){if(max!==Infinity)throw e}finally{c.width=c.height=0}
+  }
+}
+// Un solo botón para todas. Si el iPhone rechaza la cantidad, se parte en dos.
+function addSave(g,before){
+  const b=document.createElement('button'),name=g.length===1?'Guardar 1 foto':`Guardar ${g.length} fotos`;b.textContent=name;
+  b.onclick=async()=>{try{if(await save(g)){b.textContent=name+' (hecho)';b.classList.add('alt')}}
+    catch(err){if(g.length<2){$('msg').textContent='No se pudo guardar: '+err.message;return}
+      const h=Math.ceil(g.length/2);addSave(g.slice(0,h),b);addSave(g.slice(h),b);b.remove();
+      $('msg').textContent='El iPhone no aceptó tantas juntas. Guardalas en dos partes.'}};
+  $('saves').insertBefore(b,before||null);
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+let url;
+$('photos').onchange=async e=>{
+  const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
+  const done=[],bad=[];let small=0;$('saves').replaceChildren();$('prev').hidden=true;$('photos').disabled=true;
+  for(const [i,f] of fs.entries()){$('msg').textContent=`Editando ${i+1} de ${fs.length}…`;await new Promise(r=>setTimeout(r,20));
+    try{const r=await edit(f);done.push(r.file);small+=r.small;
+      if(done.length===1){if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(r.file);$('prev').src=url;$('prev').hidden=false}
+    }catch(err){bad.push(f.name)}}
+  $('photos').disabled=false;
+  $('msg').textContent=`${done.length} de ${fs.length} listas.`+(small?`\n${small} se achicaron a 16 MP por un límite del navegador.`:'')+(bad.length?`\nNo se pudieron editar: ${bad.join(', ')}`:'');
+  if(done.length)addSave(done);
+};
+</script></body></html>

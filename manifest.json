@@ -1,0 +1,1 @@
+{"name": "Mi look", "short_name": "Mi look", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#141517", "theme_color": "#141517", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}
